@@ -32,6 +32,10 @@ void handleMessageReadReceipt(MTRequest *request, NSData *payload);
 void handleStoriesReadReceipt(MTRequest *request, NSData *payload);
 void handleGetSponsoredMessages(MTRequest *request, NSData *payload);
 void handleChannelsReadReceipt(MTRequest *request, NSData *payload);
+void handleBlockGlobalChannelSearch(MTRequest *request, NSData *payload);
+void handleBlockChannelRecommendations(MTRequest *request, NSData *payload);
+void handleBlockGlobalChannelPosts(MTRequest *request, NSData *payload);
+void handleBlockPopularApps(MTRequest *request, NSData *payload);
 #ifdef __cplusplus
 }
 #endif

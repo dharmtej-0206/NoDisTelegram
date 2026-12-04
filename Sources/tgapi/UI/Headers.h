@@ -3,7 +3,11 @@
 #import <objc/runtime.h>
 #import <CoreLocation/CoreLocation.h>
 #import <MapKit/MapKit.h>
+#if __has_include(<roothide.h>)
 #import <roothide.h>
+#else
+#define jbroot(path) (path)
+#endif
 #import "../Constants.h"
 
 @interface TGExtra : UIViewController <UITableViewDataSource, UITableViewDelegate>

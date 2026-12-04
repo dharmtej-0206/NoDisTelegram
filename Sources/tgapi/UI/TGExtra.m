@@ -1,9 +1,226 @@
 #import <UIKit/UIKit.h>
 #import <Foundation/Foundation.h>
-#import "Icons.h"
+#import <QuartzCore/QuartzCore.h>
+#import <CoreText/CoreText.h>
 #import "Headers.h"
 
 #define TGLoc(key) [TGExtraLocalization localizedStringForKey:(key)]
+
+static CGPathRef TGExtraCreateCursivePath(NSString *text, CGFloat fontSize) {
+    CTFontRef font = CTFontCreateWithName(CFSTR("SnellRoundhand-Bold"), fontSize, NULL);
+    if (!font) font = CTFontCreateWithName(CFSTR("SnellRoundhand"), fontSize, NULL);
+    if (!font) font = CTFontCreateWithName(CFSTR("Zapfino"), fontSize * 0.7, NULL);
+    if (!font) font = CTFontCreateWithName(CFSTR("Georgia-Italic"), fontSize, NULL);
+    if (!font) return CGPathCreateMutable();
+
+    NSDictionary *attrs = @{ (__bridge NSString *)kCTFontAttributeName: (__bridge id)font };
+    NSAttributedString *attrStr = [[NSAttributedString alloc] initWithString:text attributes:attrs];
+    CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)attrStr);
+    CGMutablePathRef letters = CGPathCreateMutable();
+
+    CFArrayRef runs = CTLineGetGlyphRuns(line);
+    for (CFIndex i = 0; i < CFArrayGetCount(runs); i++) {
+        CTRunRef run = (CTRunRef)CFArrayGetValueAtIndex(runs, i);
+        CTFontRef runFont = (CTFontRef)CFDictionaryGetValue(CTRunGetAttributes(run), kCTFontAttributeName);
+        CFIndex glyphCount = CTRunGetGlyphCount(run);
+        for (CFIndex j = 0; j < glyphCount; j++) {
+            CFRange range = CFRangeMake(j, 1);
+            CGGlyph glyph;
+            CGPoint pos;
+            CTRunGetGlyphs(run, range, &glyph);
+            CTRunGetPositions(run, range, &pos);
+            CGPathRef letter = CTFontCreatePathForGlyph(runFont, glyph, NULL);
+            if (letter) {
+                CGAffineTransform t = CGAffineTransformMakeTranslation(pos.x, pos.y);
+                CGPathAddPath(letters, &t, letter);
+                CGPathRelease(letter);
+            }
+        }
+    }
+    CFRelease(line);
+    CFRelease(font);
+
+    CGRect bbox = CGPathGetPathBoundingBox(letters);
+    if (CGRectIsEmpty(bbox) || CGRectIsNull(bbox)) {
+        return letters;
+    }
+    CGAffineTransform norm = CGAffineTransformIdentity;
+    norm = CGAffineTransformScale(norm, 1.0, -1.0);
+    norm = CGAffineTransformTranslate(norm, -CGRectGetMidX(bbox), -CGRectGetMidY(bbox));
+    CGPathRef finalPath = CGPathCreateCopyByTransformingPath(letters, &norm);
+    CGPathRelease(letters);
+    return finalPath;
+}
+
+@interface TGExtraOLEDHeaderView : UIView
+@property (nonatomic, strong) UIView *cardView;
+@property (nonatomic, strong) CALayer *animContainer;
+@property (nonatomic, assign) BOOL builtLayers;
+@end
+
+@implementation TGExtraOLEDHeaderView
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.backgroundColor = [UIColor clearColor];
+        _cardView = [[UIView alloc] initWithFrame:CGRectZero];
+        _cardView.backgroundColor = [UIColor blackColor];
+        _cardView.layer.cornerRadius = 20.0;
+        _cardView.layer.masksToBounds = YES;
+        _cardView.layer.borderWidth = 0.5;
+        _cardView.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.10].CGColor;
+        [self addSubview:_cardView];
+
+        _animContainer = [CALayer layer];
+        [_cardView.layer addSublayer:_animContainer];
+    }
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat insetX = 20.0;
+    CGFloat insetY = 10.0;
+    self.cardView.frame = CGRectInset(self.bounds, insetX, insetY);
+    self.animContainer.frame = self.cardView.bounds;
+    if (CGRectGetWidth(self.cardView.bounds) > 60.0) {
+        self.animContainer.sublayers = nil;
+        self.builtLayers = YES;
+        [self buildOLEDAnimation];
+    }
+}
+
+- (void)buildOLEDAnimation {
+    CGRect b = self.animContainer.bounds;
+    CGPoint center = CGPointMake(CGRectGetMidX(b), CGRectGetMidY(b));
+    CGFloat rx = MIN(CGRectGetWidth(b) * 0.40, 128.0);
+    CGFloat ry = MIN(CGRectGetHeight(b) * 0.34, 48.0);
+
+    CGFloat angles[2] = { -0.22, 0.24 };
+    CFTimeInterval durations[2] = { 6.5, 8.2 };
+    for (int i = 0; i < 2; i++) {
+        UIBezierPath *oval = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(-rx, -ry, rx * 2.0, ry * 2.0)];
+        CGAffineTransform rot = CGAffineTransformMakeRotation(angles[i]);
+        CGAffineTransform tr = CGAffineTransformMakeTranslation(center.x, center.y);
+        CGAffineTransform xform = CGAffineTransformConcat(rot, tr);
+        [oval applyTransform:xform];
+
+        CAShapeLayer *track = [CAShapeLayer layer];
+        track.path = oval.CGPath;
+        track.fillColor = [UIColor clearColor].CGColor;
+        track.strokeColor = [UIColor colorWithWhite:1.0 alpha:0.13].CGColor;
+        track.lineWidth = 1.0;
+        [self.animContainer addSublayer:track];
+
+        CAShapeLayer *comet = [CAShapeLayer layer];
+        comet.path = oval.CGPath;
+        comet.fillColor = [UIColor clearColor].CGColor;
+        comet.strokeColor = [UIColor colorWithWhite:1.0 alpha:0.88].CGColor;
+        comet.lineWidth = 1.6;
+        comet.lineCap = kCALineCapRound;
+        comet.strokeStart = 0.0;
+        comet.strokeEnd = 0.14;
+        comet.shadowColor = [UIColor whiteColor].CGColor;
+        comet.shadowRadius = 5.0;
+        comet.shadowOpacity = 0.85;
+        comet.shadowOffset = CGSizeZero;
+        [self.animContainer addSublayer:comet];
+
+        CABasicAnimation *startAnim = [CABasicAnimation animationWithKeyPath:@"strokeStart"];
+        CABasicAnimation *endAnim = [CABasicAnimation animationWithKeyPath:@"strokeEnd"];
+        if (i == 0) {
+            startAnim.fromValue = @(0.0);
+            startAnim.toValue = @(0.86);
+            endAnim.fromValue = @(0.14);
+            endAnim.toValue = @(1.0);
+        } else {
+            startAnim.fromValue = @(0.86);
+            startAnim.toValue = @(0.0);
+            endAnim.fromValue = @(1.0);
+            endAnim.toValue = @(0.14);
+        }
+        CAAnimationGroup *grp = [CAAnimationGroup animation];
+        grp.animations = @[startAnim, endAnim];
+        grp.duration = durations[i];
+        grp.repeatCount = HUGE_VALF;
+        grp.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+        grp.autoreverses = YES;
+        grp.removedOnCompletion = NO;
+        [comet addAnimation:grp forKey:@"orbit"];
+    }
+
+    CGPoint stars[] = {
+        { -0.42, -0.36 }, { 0.44, -0.32 }, { -0.38, 0.36 },
+        { 0.36, 0.38 }, { -0.18, -0.42 }, { 0.22, -0.40 },
+        { -0.46, 0.04 }, { 0.46, -0.05 }
+    };
+    for (int s = 0; s < 8; s++) {
+        CALayer *dot = [CALayer layer];
+        CGFloat sz = (s % 2 == 0) ? 2.6 : 1.8;
+        dot.frame = CGRectMake(center.x + stars[s].x * CGRectGetWidth(b) - sz * 0.5,
+                               center.y + stars[s].y * CGRectGetHeight(b) - sz * 0.5,
+                               sz, sz);
+        dot.cornerRadius = sz * 0.5;
+        dot.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.85].CGColor;
+        [self.animContainer addSublayer:dot];
+
+        CABasicAnimation *twinkle = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        twinkle.fromValue = @(0.15);
+        twinkle.toValue = @(0.95);
+        twinkle.duration = 1.6 + (s % 4) * 0.55;
+        twinkle.autoreverses = YES;
+        twinkle.repeatCount = HUGE_VALF;
+        twinkle.beginTime = CACurrentMediaTime() + (s * 0.28);
+        twinkle.removedOnCompletion = NO;
+        [dot addAnimation:twinkle forKey:@"twinkle"];
+    }
+
+    CGPathRef rawPath = TGExtraCreateCursivePath(@"Dharmtej", 46.0);
+    if (rawPath) {
+        CGRect pBox = CGPathGetPathBoundingBox(rawPath);
+        CGFloat maxW = CGRectGetWidth(b) * 0.78;
+        CGFloat scale = (CGRectGetWidth(pBox) > maxW && CGRectGetWidth(pBox) > 0) ? (maxW / CGRectGetWidth(pBox)) : 1.0;
+        CGAffineTransform place = CGAffineTransformMakeTranslation(center.x, center.y);
+        place = CGAffineTransformScale(place, scale, scale);
+        CGPathRef positioned = CGPathCreateCopyByTransformingPath(rawPath, &place);
+        CGPathRelease(rawPath);
+
+        CAShapeLayer *textLayer = [CAShapeLayer layer];
+        textLayer.path = positioned;
+        textLayer.fillColor = [UIColor colorWithWhite:1.0 alpha:0.06].CGColor;
+        textLayer.strokeColor = [UIColor whiteColor].CGColor;
+        textLayer.lineWidth = 1.6;
+        textLayer.lineCap = kCALineCapRound;
+        textLayer.lineJoin = kCALineJoinRound;
+        textLayer.shadowColor = [UIColor whiteColor].CGColor;
+        textLayer.shadowRadius = 7.0;
+        textLayer.shadowOpacity = 0.75;
+        textLayer.shadowOffset = CGSizeZero;
+        [self.animContainer addSublayer:textLayer];
+        CGPathRelease(positioned);
+
+        CAKeyframeAnimation *draw = [CAKeyframeAnimation animationWithKeyPath:@"strokeEnd"];
+        draw.values = @[ @(0.0), @(1.0), @(1.0), @(1.0) ];
+        draw.keyTimes = @[ @(0.0), @(0.38), @(0.88), @(1.0) ];
+        draw.duration = 7.5;
+        draw.repeatCount = HUGE_VALF;
+        draw.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+        draw.removedOnCompletion = NO;
+        [textLayer addAnimation:draw forKey:@"draw"];
+
+        CABasicAnimation *glow = [CABasicAnimation animationWithKeyPath:@"shadowOpacity"];
+        glow.fromValue = @(0.35);
+        glow.toValue = @(0.92);
+        glow.duration = 2.6;
+        glow.autoreverses = YES;
+        glow.repeatCount = HUGE_VALF;
+        glow.removedOnCompletion = NO;
+        [textLayer addAnimation:glow forKey:@"glow"];
+    }
+}
+
+@end
 
 @interface TGExtra ()
 @property (nonatomic, strong) UITableView *tableView;
@@ -13,11 +230,12 @@
 @implementation TGExtra
 
 - (void)viewDidLoad {
-
+	[super viewDidLoad];
 	[self setupTableView];
 	[self setupIconAsHeader];
 	[self setupApplyButton];
 	self.title = @"TGExtra";
+	self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose target:self action:@selector(dismissSelf)];
 
 	[[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(didChangeLanguage)
@@ -28,6 +246,10 @@
                                              selector:@selector(didChangeFakeLocation)
                                                  name:@"TGExtraLocationChanged"
                                                object:nil];
+}
+
+- (void)dismissSelf {
+	[self dismissViewControllerAnimated:YES completion:nil];
 }
 
 - (void)didChangeLanguage {
@@ -56,28 +278,9 @@
 }
 
 - (void)setupIconAsHeader {
-    UIView *logoContainer = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.tableView.frame.size.width, 100)];
-
-    // Logo Image
-	//NSString *imagePath = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:@"Choco.png"];
-	NSData *imageData = [[NSData alloc] initWithBase64EncodedString:CHOCOPNG options:NSDataBase64DecodingIgnoreUnknownCharacters];
-    UIImageView *iconView = [[UIImageView alloc] initWithImage:[UIImage imageWithData:imageData]];
-    iconView.translatesAutoresizingMaskIntoConstraints = NO;
-    iconView.layer.cornerRadius = 100 / 4;
-	iconView.userInteractionEnabled = YES;
-    iconView.clipsToBounds = YES;
-    iconView.contentMode = UIViewContentModeScaleAspectFill;
-
-    [logoContainer addSubview:iconView];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [iconView.centerYAnchor constraintEqualToAnchor:logoContainer.centerYAnchor],
-        [iconView.centerXAnchor constraintEqualToAnchor:logoContainer.centerXAnchor],
-        [iconView.widthAnchor constraintEqualToConstant:100],
-        [iconView.heightAnchor constraintEqualToConstant:100]
-    ]];
-
-    self.tableView.tableHeaderView = logoContainer;
+    CGFloat width = UIScreen.mainScreen.bounds.size.width;
+    TGExtraOLEDHeaderView *oledHeader = [[TGExtraOLEDHeaderView alloc] initWithFrame:CGRectMake(0, 0, width, 164)];
+    self.tableView.tableHeaderView = oledHeader;
 }
 
 - (void)setupApplyButton {
@@ -138,11 +341,10 @@ typedef NS_ENUM(NSInteger, TABLE_VIEW_SECTIONS) {
     FILE_FIXER = 3,
     FAKE_LOCATION = 4,
     LANGUAGE = 5,
-	CREDITS = 6,
 };
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return 7;
+    return 6;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
@@ -152,15 +354,13 @@ typedef NS_ENUM(NSInteger, TABLE_VIEW_SECTIONS) {
 		case READ_RECEIPT:
 		   return 2;
 		case MISC:
-		   return 2;
+		   return 5;
 		case FILE_FIXER:
 		   return 2;
 		case FAKE_LOCATION:
 		   return 2;
 		case LANGUAGE:
 		   return 1;
-		case CREDITS:
-		   return 2;
 		default:
 		   return 0;
 	}
@@ -182,8 +382,6 @@ typedef NS_ENUM(NSInteger, TABLE_VIEW_SECTIONS) {
 		   return TGLoc(@"FAKE_LOCATION_SECTION_HEADER");
 		case LANGUAGE:
 		   return TGLoc(@"LANGUAGE_SECTION_HEADER");
-		case CREDITS:
-		   return TGLoc(@"CREDITS_SECTION_HEADER");
 		default:
 		   return nil;
 	}
@@ -329,6 +527,21 @@ typedef NS_ENUM(NSInteger, TABLE_VIEW_SECTIONS) {
 		return cell;
 	}
 	else if (indexPath.section == 2) { // MISC
+		if (indexPath.row == 4) {
+			cell = [self normalCellFromTableView:tableView];
+			cell.imageView.image = [UIImage systemImageNamed:@"paintpalette.fill"];
+			extern UIColor *TGExtraSelectedAccentColor(void);
+			cell.imageView.tintColor = TGExtraSelectedAccentColor() ?: [self dynamicColorBW];
+			cell.textLabel.text = @"Accent Color";
+			NSString *cur = [[NSUserDefaults standardUserDefaults] stringForKey:kAccentColorKey] ?: @"default";
+			cell.detailTextLabel.text = [NSString stringWithFormat:@"Current: %@ (tap to change)", [cur capitalizedString]];
+			cell.accessoryView = nil;
+			cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+			cell.textLabel.numberOfLines = 0;
+			cell.detailTextLabel.numberOfLines = 0;
+			return cell;
+		}
+
 		cell = [self switchCellFromTableView:tableView];
 		cell.imageView.image = nil;
 
@@ -339,6 +552,14 @@ typedef NS_ENUM(NSInteger, TABLE_VIEW_SECTIONS) {
 		else if (indexPath.row == 1) {
 			cell.textLabel.text = TGLoc(@"ENABLE_SAVING_PROTECTED_CONTENT_TITLE");
 			cell.detailTextLabel.text = TGLoc(@"ENABLE_SAVING_PROTECTED_CONTENT_SUBTITLE");
+		}
+		else if (indexPath.row == 2) {
+			cell.textLabel.text = @"OLED Dark Mode";
+			cell.detailTextLabel.text = @"Uses pure pitch-black (#000000) backgrounds in dark themes";
+		}
+		else if (indexPath.row == 3) {
+			cell.textLabel.text = @"Fast Download (No Premium)";
+			cell.detailTextLabel.text = @"Prioritizes media fetch connections for faster downloads";
 		}
 
 		UISwitch *toggle = (UISwitch *)cell.accessoryView;
@@ -477,33 +698,6 @@ typedef NS_ENUM(NSInteger, TABLE_VIEW_SECTIONS) {
 		}
 	}
 
-	if (indexPath.section == 6) { // Credits
-		cell = [self normalCellFromTableView:tableView];
-
-		if (indexPath.row == 0) {
-			cell.textLabel.text = @"Chocolate Fluffy (Dumb Whore)";
-			cell.detailTextLabel.text = @"Developer";
-			cell.detailTextLabel.textColor = [UIColor lightGrayColor];
-			NSData *imageData = [[NSData alloc] initWithBase64EncodedString:CHOCOPNG options:NSDataBase64DecodingIgnoreUnknownCharacters];
-			cell.imageView.image = [UIImage imageWithData:imageData scale:2.0];
-			cell.imageView.layer.cornerRadius = 40/8;
-			cell.imageView.layer.masksToBounds = YES;
-			cell.accessoryView = nil;
-
-		}
-		else if (indexPath.row == 1) {
-			cell.textLabel.text = TGLoc(@"DISCLAIMER");
-			cell.detailTextLabel.text = @"A note from whore";
-			cell.imageView.image = [UIImage systemImageNamed:@"note.text"];
-			cell.imageView.tintColor = [self dynamicColorBW];
-			cell.accessoryView = nil;
-			cell.detailTextLabel.textColor = [UIColor lightGrayColor];
-		}
-		cell.textLabel.numberOfLines = 0;
-		cell.detailTextLabel.numberOfLines = 0;
-		return cell;
-	}
-
     return cell;
 }
 
@@ -511,6 +705,11 @@ typedef NS_ENUM(NSInteger, TABLE_VIEW_SECTIONS) {
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
+
+	if (indexPath.section == MISC && indexPath.row == 4) {
+		[self showAccentColorSelector];
+		return;
+	}
 
 	if (indexPath.section == FILE_FIXER) { // File Picker Fix
 		if (indexPath.row == 1) {
@@ -529,22 +728,6 @@ typedef NS_ENUM(NSInteger, TABLE_VIEW_SECTIONS) {
 			[self showLanguageSelector];
 		}
 	}
-
-    if (indexPath.section == CREDITS) {
-		if (indexPath.row == 0) {
-			NSString *base64String = @"aHR0cHM6Ly90Lm1lL3VsdGltYXRlUG9pc29u";
-	        NSData *decodedData = [[NSData alloc] initWithBase64EncodedString:base64String options:0];
-	        NSString *decodedURL = [[NSString alloc] initWithData:decodedData encoding:NSUTF8StringEncoding];
-
-	        NSURL *url = [NSURL URLWithString:decodedURL];
-	        if ([[UIApplication sharedApplication] canOpenURL:url]) {
-	            [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
-	        }
-		}
-		else if (indexPath.row == 1) {
-		    [self showDisclaimer];
-		}
-    }
 }
 
 - (void)switchChanged:(UISwitch *)sender {
@@ -593,6 +776,8 @@ typedef NS_ENUM(NSInteger, TABLE_VIEW_SECTIONS) {
             switch (indexPath.row) {
                 case 0: return kDisableAllAds;
                 case 1: return kDisableForwardRestriction;
+                case 2: return kEnableOLEDTheme;
+                case 3: return kEnableFastDownload;
                 default: return nil;
             }
         case 3:
@@ -639,18 +824,33 @@ typedef NS_ENUM(NSInteger, TABLE_VIEW_SECTIONS) {
 	return formattedSize;
 }
 
-- (void)showDisclaimer {
-	UIAlertController *alert = [UIAlertController alertControllerWithTitle:TGLoc(@"DISCLAIMER")
-		              message:TGLoc(@"AUTHOR_MESSAGE")
-		       preferredStyle:UIAlertControllerStyleAlert];
 
-    UIAlertAction *okAction = [UIAlertAction actionWithTitle:TGLoc(@"OK")
-                                                       style:UIAlertActionStyleDefault
-                                                     handler:nil];
 
-    [alert addAction:okAction];
-
-    [self presentViewController:alert animated:YES completion:nil];
+- (void)showAccentColorSelector {
+	UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Accent Color"
+		message:@"Select an accent color (tap Apply to restart and apply everywhere)"
+		preferredStyle:UIAlertControllerStyleActionSheet];
+	NSArray<NSArray<NSString *> *> *options = @[
+		@[@"Default", @"default"],
+		@[@"Blue", @"blue"],
+		@[@"Purple", @"purple"],
+		@[@"Pink", @"pink"],
+		@[@"Red", @"red"],
+		@[@"Orange", @"orange"],
+		@[@"Green", @"green"],
+		@[@"Teal", @"teal"],
+		@[@"Gold", @"gold"],
+		@[@"Monochrome", @"mono"]
+	];
+	for (NSArray<NSString *> *opt in options) {
+		[sheet addAction:[UIAlertAction actionWithTitle:opt[0] style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+			[[NSUserDefaults standardUserDefaults] setObject:opt[1] forKey:kAccentColorKey];
+			[self.tableView reloadSections:[NSIndexSet indexSetWithIndex:MISC] withRowAnimation:UITableViewRowAnimationAutomatic];
+		}]];
+	}
+	[sheet addAction:[UIAlertAction actionWithTitle:TGLoc(@"CANCEL") style:UIAlertActionStyleCancel handler:nil]];
+	sheet.popoverPresentationController.sourceView = self.view;
+	[self presentViewController:sheet animated:YES completion:nil];
 }
 
 - (void)showLanguageSelector {

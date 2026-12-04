@@ -85,7 +85,6 @@ void handleSetTyping(MTRequest *request, NSData *payload) {
 	NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
 	bool shouldBlockAction = false;
 	
-	//customLog(@"Handle Set Typing action : %d actionData:%@", actionID, [payload description]);
 	switch (actionID) {
 		case kActionIDTyping:
 		shouldBlockAction = [defaults boolForKey:kDisableTypingStatus];
@@ -178,7 +177,7 @@ void handleStoriesReadReceipt(MTRequest *request, NSData *payload) {
 void handleGetSponsoredMessages(MTRequest *request, NSData *payload) {
 	if ([[NSUserDefaults standardUserDefaults] boolForKey:kDisableAllAds]) {
 		
-		uint8_t header[] = {0x0F, 0X49, 0X39, 0X18}; // messages.sponsoredMessagesEmpty#1839490f
+		uint8_t header[] = {0x0F, 0x49, 0x39, 0x18}; // messages.sponsoredMessagesEmpty#1839490f
 		request.fakeData = [NSData dataWithBytes:header length:sizeof(header)];
 	}
 }
@@ -188,3 +187,60 @@ void handleChannelsReadReceipt(MTRequest *request, NSData *payload) {
 		request.fakeData = boolTrue();
 	}
 }
+
+static void appendEmptyTLVector(NSMutableData *data) {
+	int32_t vectorID = 481674261; // vector#1cb5c415
+	int32_t count = 0;
+	[data appendBytes:&vectorID length:sizeof(vectorID)];
+	[data appendBytes:&count length:sizeof(count)];
+}
+
+// Permanently block global channel/peer search (contacts.search -> empty contacts.found)
+// Local search across already-joined chats & channels is unaffected.
+void handleBlockGlobalChannelSearch(MTRequest *request, NSData *payload) {
+	int32_t ctor = -1290580579; // contacts.found#b3134d9d
+	NSMutableData *data = [NSMutableData data];
+	[data appendBytes:&ctor length:sizeof(ctor)];
+	appendEmptyTLVector(data); // my_results
+	appendEmptyTLVector(data); // results
+	appendEmptyTLVector(data); // chats
+	appendEmptyTLVector(data); // users
+	request.fakeData = data;
+}
+
+// Permanently block recommended/similar global channels (channels.getChannelRecommendations -> empty messages.chats)
+void handleBlockChannelRecommendations(MTRequest *request, NSData *payload) {
+	int32_t ctor = 1694474197; // messages.chats#64ff9fd5
+	NSMutableData *data = [NSMutableData data];
+	[data appendBytes:&ctor length:sizeof(ctor)];
+	appendEmptyTLVector(data); // chats
+	request.fakeData = data;
+}
+
+// Permanently block global public channel post search (channels.searchPosts -> empty messages.messages)
+void handleBlockGlobalChannelPosts(MTRequest *request, NSData *payload) {
+	int32_t ctor = -1938715001; // messages.messages#8c718e87
+	NSMutableData *data = [NSMutableData data];
+	[data appendBytes:&ctor length:sizeof(ctor)];
+	appendEmptyTLVector(data); // messages
+	appendEmptyTLVector(data); // chats
+	appendEmptyTLVector(data); // users
+	request.fakeData = data;
+}
+
+// Permanently block Popular Mini Apps / Apps tab results (bots.getPopularAppBots -> empty bots.popularAppBots)
+void handleBlockPopularApps(MTRequest *request, NSData *payload) {
+	int32_t ctor = 428978491; // bots.popularAppBots#1991b13b
+	int32_t flags = 0;
+	NSMutableData *data = [NSMutableData data];
+	[data appendBytes:&ctor length:sizeof(ctor)];
+	[data appendBytes:&flags length:sizeof(flags)];
+	appendEmptyTLVector(data); // users
+	request.fakeData = data;
+}
+
+@implementation TLParser
++ (NSData *)handleResponse:(NSData *)data functionID:(NSNumber *)ios {
+	return nil;
+}
+@end

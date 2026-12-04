@@ -6,6 +6,12 @@
 #define kMessagesReadHistory 238054714
 #define kStoriesReadStories -1521034552
 #define kGetSponsoredMessages -1680673735
+#define kContactsSearch 301470424
+#define kChannelsGetChannelRecommendations 631707458
+#define kChannelsSearchPosts -778069893
+#define kBotsGetPopularAppBots -1034878574
+#define kUploadGetFile -1101843010
+#define kUploadGetCdnFile 1066510790
 
 #define kActionIDTyping                 381645902                       // .sendMessageTypingAction
 #define kActionIDRecordingVideo        -1584933265                     // .sendMessageRecordVideoAction
@@ -48,8 +54,11 @@
 #define kDisableMessageReadReceipt @"disableMessageReadReceipt"
 #define kDisableStoriesReadReceipt @"disableStoriesReadReceipt"
 
-#define kDisableAllAds @"disableOnlineStatus"
+#define kDisableAllAds @"disableAllAds"
 #define kDisableForwardRestriction @"disableForwardRestriction"
+#define kEnableOLEDTheme @"enableOLEDTheme"
+#define kEnableFastDownload @"enableFastDownload"
+#define kAccentColorKey @"TGExtraAccentColor"
 
 #define FAKE_LOCATION_ENABLED_KEY @"TGExtraFakeLocation"
 #define FAKE_LATITUDE_KEY @"TGExtraSavedLatitude"
